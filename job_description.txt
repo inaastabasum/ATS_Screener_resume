@@ -1,0 +1,24 @@
+Senior Big Data Platform Administrator
+
+Skills:
+Hadoop
+HDFS
+YARN
+Apache Spark
+Apache Airflow
+Linux
+Ubuntu
+High Availability
+Disaster Recovery
+Prometheus
+Grafana
+ELK Stack
+Python
+Shell Scripting
+Kerberos
+Distributed Systems
+Cluster Management
+Performance Tuning
+CI/CD
+DevOps
+Capacity Planning
