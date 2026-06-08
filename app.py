@@ -2,6 +2,7 @@ import streamlit as st
 import pandas as pd
 import io
 from ats import process_resumes
+st.sidebar.write("ATS Version: v2.0")
 
 # =========================
 # PAGE CONFIG
