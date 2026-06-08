@@ -20,58 +20,45 @@ st.set_page_config(
 st.markdown("""
 <style>
 
-/* Background */
+/* Page Background */
 .stApp {
     background: linear-gradient(
         135deg,
-        #f5f7fa 0%,
-        #c3cfe2 100%
+        #b794d4 0%,
+        #d8b4e2 100%
     );
 }
-
-/* Main title */
-h1 {
-    color: #1f2937;
-    text-align: center;
-}
-
-/* Headers */
-h2, h3 {
-    color: #374151;
-}
-
-/* File uploader */
-[data-testid="stFileUploader"] {
-    background-color: white;
-    padding: 15px;
-    border-radius: 12px;
-    border: 1px solid #d1d5db;
-}
-
-/* Text area */
-textarea {
-    border-radius: 10px !important;
-}
-
 /* Buttons */
 .stButton > button {
     width: 100%;
     background-color: #2563eb;
     color: white;
-    border-radius: 10px;
+    border-radius: 12px;
     height: 50px;
     font-size: 18px;
     font-weight: bold;
+    border: none;
 }
 
-/* Hover effect */
 .stButton > button:hover {
     background-color: #1d4ed8;
 }
 
+/* File uploader */
+[data-testid="stFileUploader"] {
+    background: white;
+    border-radius: 15px;
+    padding: 15px;
+    box-shadow: 0px 4px 12px rgba(0,0,0,0.08);
+}
+
+textarea {
+    border-radius: 15px !important;
+}
+
 /* Dataframe */
 [data-testid="stDataFrame"] {
-    background-color: white;
+    background: white;
     border-radius: 12px;
     padding: 10px;
 }
@@ -80,39 +67,68 @@ textarea {
 """, unsafe_allow_html=True)
 
 # =========================
-# HEADER
+# HERO SECTION
 # =========================
 
 st.markdown("""
-<h1>
+<div style="
+padding:30px;
+border-radius:25px;
+background: linear-gradient(
+135deg,
+#dbeafe 0%,
+#93c5fd 100%
+);
+text-align:center;
+color:#111827;
+box-shadow:0px 10px 25px rgba(0,0,0,0.12);
+margin-bottom:30px;
+">
+
+<h1 style="
+font-size:54px;
+font-weight:700;
+margin-bottom:15px;
+">
 🤖 ATS Resume Screening System
 </h1>
 
-<p style='text-align:center;font-size:18px;color:#4b5563;'>
-Upload resumes, compare with job descriptions, and rank candidates automatically.
+<p style="
+font-size:20px;
+color:#374151;
+margin:0;
+">
+Upload resumes, compare them against a job description,
+and rank candidates automatically using AI-powered matching.
 </p>
 
-<br>
+</div>
 """, unsafe_allow_html=True)
 
 # =========================
-# INPUTS
+# INPUT SECTION
 # =========================
 
-st.header("📤 Upload Resumes")
+col1, col2 = st.columns(2)
 
-uploaded_files = st.file_uploader(
-    "Upload Resume Files (PDF or TXT)",
-    type=["pdf", "txt"],
-    accept_multiple_files=True
-)
+with col1:
 
-st.header("📝 Job Description")
+    st.subheader("📤 Upload Resumes")
 
-jd_text = st.text_area(
-    "Paste Job Description Here",
-    height=200
-)
+    uploaded_files = st.file_uploader(
+        "Upload Resume Files (PDF or TXT)",
+        type=["pdf", "txt"],
+        accept_multiple_files=True
+    )
+
+with col2:
+
+    st.subheader("📝 Job Description")
+
+    jd_text = st.text_area(
+        "Paste Job Description Here",
+        height=250
+    )
 
 # =========================
 # RUN ATS
@@ -138,33 +154,72 @@ if st.button("🚀 Run ATS Analysis"):
             df = pd.DataFrame(results)
 
         # =========================
-        # DASHBOARD STATS
+        # TOP CANDIDATE
+        # =========================
+
+        if len(df) > 0:
+
+            top_candidate = df.iloc[0]
+
+            st.markdown("## 🏆 Best Candidate")
+
+            st.success(
+                f"""
+Resume: {top_candidate['Resume']}
+
+Score: {top_candidate['Score']:.2f}%
+
+Status: {top_candidate['Status']}
+"""
+            )
+
+        # =========================
+        # DASHBOARD METRICS
         # =========================
 
         st.markdown("---")
 
-        col1, col2, col3 = st.columns(3)
+        c1, c2, c3, c4 = st.columns(4)
 
-        with col1:
+        with c1:
             st.metric(
-                "📄 Total Resumes",
+                "📄 Resumes",
                 len(df)
             )
 
-        with col2:
+        with c2:
             st.metric(
                 "🏆 Highest Score",
                 f"{df['Score'].max():.2f}%"
             )
 
-        with col3:
+        with c3:
             st.metric(
                 "📊 Average Score",
                 f"{df['Score'].mean():.2f}%"
             )
 
+        with c4:
+            st.metric(
+                "⭐ Strong Matches",
+                len(df[df["Score"] >= 70])
+            )
+
         # =========================
-        # RESULTS
+        # CHART
+        # =========================
+
+        st.markdown("---")
+
+        st.subheader("📈 Candidate Ranking")
+
+        chart_df = df[["Resume", "Score"]].copy()
+        chart_df = chart_df.set_index("Resume")
+
+        st.bar_chart(chart_df)
+
+        # =========================
+        # RESULTS TABLE
         # =========================
 
         st.markdown("---")
@@ -199,10 +254,6 @@ if st.button("🚀 Run ATS Analysis"):
             file_name="ATS_Report.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         )
-
-        # =========================
-        # SUCCESS MESSAGE
-        # =========================
 
         st.success(
             "✅ Analysis Completed Successfully!"

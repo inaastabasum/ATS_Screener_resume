@@ -2,6 +2,8 @@ import re
 from PyPDF2 import PdfReader
 from sentence_transformers import SentenceTransformer
 from sklearn.metrics.pairwise import cosine_similarity
+import streamlit as st
+
 import skills
 
 SKILL_WEIGHTS = skills.SKILL_WEIGHTS
@@ -9,34 +11,60 @@ SKILL_ALIASES = skills.SKILL_ALIASES
 
 
 # =========================
-# SEMANTIC MODEL
-# =====i====================
-
-model = SentenceTransformer("all-MiniLM-L6-v2")
-
-# =========================
-# STOPWORDS
+# DOMAIN SKILLS
 # =========================
 
-STOPWORDS = {
-    "the", "and", "or", "with", "for", "from",
-    "into", "that", "this", "have", "has",
-    "been", "were", "was", "are", "will",
-    "their", "they", "them", "his", "her",
-    "our", "your", "about", "over", "under",
-    "within", "across", "through", "using",
-    "years", "year", "experience", "responsible",
-    "ability", "skills", "knowledge", "work"
+DOMAIN_SKILLS = {
+    "software_engineer": {
+        "python", "java", "c++", "backend", "frontend",
+        "api", "database", "system design", "microservices", "sql"
+    },
+
+    "data_scientist": {
+        "machine learning", "deep learning", "pandas",
+        "numpy", "statistics", "sql", "ai"
+    },
+
+    "devops": {
+        "docker", "kubernetes", "aws", "ci/cd",
+        "jenkins", "terraform", "linux"
+    },
+
+    "hr": {
+        "recruitment", "hiring", "onboarding",
+        "payroll", "talent acquisition"
+    },
+
+    "marketing": {
+        "seo", "sem", "ads", "branding",
+        "social media", "content"
+    },
+
+    "mechanical_engineer": {
+        "cad", "solidworks", "autocad", "ansys",
+        "fea", "thermodynamics"
+    },
+
+    "architect": {
+        "autocad", "revit", "bim", "sketchup",
+        "interior design", "building codes"
+    }
 }
 
-# =========================
-# EMBEDDING CACHE
-# =========================
-
-_embedding_cache = {}
 
 # =========================
-# CLEAN TEXT
+# MODEL
+# =========================
+
+@st.cache_resource
+def load_model():
+    return SentenceTransformer("all-MiniLM-L6-v2")
+
+model = load_model()
+
+
+# =========================
+# CLEANING
 # =========================
 
 def clean_text(text):
@@ -44,209 +72,169 @@ def clean_text(text):
     text = re.sub(r"\s+", " ", text)
     return text.strip()
 
+
 # =========================
 # FILE READER
 # =========================
 
 def extract_text_from_file(uploaded_file):
-
     text = ""
 
     if uploaded_file.name.endswith(".pdf"):
-
         reader = PdfReader(uploaded_file)
-
         for page in reader.pages:
-            page_text = page.extract_text()
-
-            if page_text:
-                text += page_text
+            if page.extract_text():
+                text += page.extract_text()
 
     elif uploaded_file.name.endswith(".txt"):
-
         text = uploaded_file.read().decode("utf-8")
 
     return clean_text(text)
+
 
 # =========================
 # EMBEDDINGS
 # =========================
 
-def get_embedding(text):
+_embedding_cache = {}
 
+def get_embedding(text):
     if text not in _embedding_cache:
         _embedding_cache[text] = model.encode(text)
-
     return _embedding_cache[text]
 
-# =========================
-# SEMANTIC SCORE
-# =========================
 
 def semantic_score(resume, jd):
-
     r = get_embedding(resume)
     j = get_embedding(jd)
+    return max(0, cosine_similarity([r], [j])[0][0] * 100)
 
-    score = cosine_similarity([r], [j])[0][0]
-
-    return max(0, score * 100)
 
 # =========================
-# KEYWORD SCORE
+# ROLE DETECTION
 # =========================
 
-def keyword_score(resume, jd):
+def detect_role(jd_text):
+    jd_text = jd_text.lower()
 
-    r_words = {
-        w for w in resume.split()
-        if len(w) > 2 and w not in STOPWORDS
-    }
+    scores = {}
 
-    j_words = {
-        w for w in jd.split()
-        if len(w) > 2 and w not in STOPWORDS
-    }
+    for role, skills_set in DOMAIN_SKILLS.items():
+        scores[role] = sum(1 for s in skills_set if s in jd_text)
 
-    if not j_words:
-        return 0
+    best_role = max(scores, key=scores.get)
+    best_score = scores[best_role]
+    total = sum(scores.values())
 
-    matches = r_words & j_words
+    if total == 0 or best_score == 0:
+        return "general", 0.0
 
-    return (len(matches) / len(j_words)) * 100
+    confidence = best_score / total
+    return best_role, confidence
 
-# =========================
-# SAFE SKILL MATCH
-# =========================
 
-def contains_skill(text, skill):
-    return skill.lower() in text.lower()
 # =========================
 # SKILL EXTRACTION
 # =========================
 
 def extract_skills(text):
-
-    text = text.lower()
-
     found = set()
 
-    # Exact skills
-
     for skill in SKILL_WEIGHTS:
-
-        if contains_skill(text, skill):
+        if skill in text:
             found.add(skill)
 
-    # Alias skills
-
-    for main_skill, aliases in SKILL_ALIASES.items():
-
-        if main_skill in found:
-            continue
-
-        for alias in aliases:
-
-            if contains_skill(text, alias):
-                found.add(main_skill)
-                break
+    for main, aliases in SKILL_ALIASES.items():
+        for a in aliases:
+            if a in text:
+                found.add(main)
 
     return found
+
 
 def extract_jd_skills(jd_text):
-
-    jd_text = jd_text.lower()
-
     found = set()
 
-    for skill in SKILL_WEIGHTS:
-
-        if contains_skill(jd_text, skill):
-            found.add(skill)
+    for skills_set in DOMAIN_SKILLS.values():
+        for skill in skills_set:
+            if skill in jd_text:
+                found.add(skill)
 
     return found
 
+
 # =========================
-# SKILL SCORE
+# SCORING
 # =========================
 
 def skill_score(resume_skills, jd_skills):
-
     if not jd_skills:
         return 0
+    return (len(resume_skills & jd_skills) / len(jd_skills)) * 100
 
-    matched = resume_skills & jd_skills
 
-    return (len(matched) / len(jd_skills)) * 100
+def keyword_score(resume, jd, jd_skills):
+    r_words = set(resume.split())
+    j_words = set(jd.split()) & jd_skills
 
-# =========================
-# IMPORTANCE BONUS
-# =========================
+    if not j_words:
+        return 0
+
+    return len(r_words & j_words) / len(j_words) * 100
+
 
 def importance_bonus(resume_skills, jd_skills):
+    return min(sum(SKILL_WEIGHTS.get(s, 1) for s in resume_skills & jd_skills), 20)
 
-    bonus = 0
-
-    for skill in jd_skills:
-
-        if skill in resume_skills:
-            bonus += SKILL_WEIGHTS.get(skill, 1)
-
-    return min(bonus, 20)
 
 # =========================
-# EXPLANATION ENGINE
+# HUMAN READABLE ENGINE ⭐ NEW
 # =========================
 
-def generate_explanation(
-    resume_skills,
-    jd_skills,
-    breakdown
-):
-
-    explanation = []
+def generate_explanation(resume_skills, jd_skills, breakdown, role, confidence):
 
     matched = resume_skills & jd_skills
     missing = jd_skills - resume_skills
 
+    explanation = []
+
+    # ROLE INFO
+    if role == "general":
+        explanation.append("Role detected: General (low confidence in specific domain)")
+    else:
+        explanation.append(f"Role detected: {role} (confidence: {confidence:.2f})")
+
+    # MATCHED SKILLS
     if matched:
         explanation.append(
-            "Matched skills: " +
-            ", ".join(sorted(matched))
+            "Matched skills: " + ", ".join(sorted(matched))
         )
+    else:
+        explanation.append("No strong skill matches found")
 
+    # MISSING SKILLS
     if missing:
         explanation.append(
-            "Missing skills: " +
-            ", ".join(sorted(list(missing))[:5])
+            "Missing important skills: " + ", ".join(sorted(list(missing))[:6])
         )
 
+    # SEMANTIC INTERPRETATION
     sem = breakdown["semantic"]
 
-    if sem >= 75:
-        explanation.append(
-            "Strong semantic alignment with JD"
-        )
-
+    if sem >= 80:
+        explanation.append("Strong overall relevance to job description")
     elif sem >= 60:
-        explanation.append(
-            "Moderate semantic alignment with JD"
-        )
-
+        explanation.append("Moderate relevance to job description")
     else:
-        explanation.append(
-            "Low semantic alignment with JD"
-        )
+        explanation.append("Low relevance to job description")
 
-    explanation.append(
-        f"Semantic Score: {breakdown['semantic']:.2f}"
-    )
-
-    explanation.append(
-        f"Skill Score: {breakdown['skill']:.2f}"
-    )
+    # FINAL NUMBERS
+    explanation.append(f"Semantic Score: {sem:.2f}")
+    explanation.append(f"Skill Score: {breakdown['skill']:.2f}")
+    explanation.append(f"Keyword Score: {breakdown['keyword']:.2f}")
 
     return explanation
+
 
 # =========================
 # MATCH ENGINE
@@ -257,142 +245,100 @@ def match_resume(resume_text, jd_text):
     resume_text = clean_text(resume_text)
     jd_text = clean_text(jd_text)
 
-    sem = semantic_score(
-        resume_text,
-        jd_text
-    )
+    role, confidence = detect_role(jd_text)
 
-    key = keyword_score(
-        resume_text,
-        jd_text
-    )
+    sem = semantic_score(resume_text, jd_text)
 
-    resume_skills = extract_skills(
-        resume_text
-    )
+    resume_skills = extract_skills(resume_text)
+    jd_skills = extract_jd_skills(jd_text)
 
-    jd_skills = extract_jd_skills(
-        jd_text
-    )
+    # safe filtering
+    if role != "general" and confidence >= 0.3:
+        jd_skills = jd_skills & DOMAIN_SKILLS.get(role, jd_skills)
 
-    skill = skill_score(
-        resume_skills,
-        jd_skills
-    )
-
-    bonus = importance_bonus(
-        resume_skills,
-        jd_skills
-    )
+    skill = skill_score(resume_skills, jd_skills)
+    keyword = keyword_score(resume_text, jd_text, jd_skills)
+    bonus = importance_bonus(resume_skills, jd_skills)
 
     final_score = (
         0.50 * sem +
-        0.25 * skill +
-        0.15 * key +
-        0.10 * bonus
+        0.30 * skill +
+        0.15 * keyword +
+        0.05 * bonus
     )
 
-    matched_skills = list(
-        resume_skills & jd_skills
-    )
+    # small stability boost
+    if sem > 80:
+        final_score += 3
 
     breakdown = {
         "semantic": round(sem, 2),
-        "keyword": round(key, 2),
         "skill": round(skill, 2),
+        "keyword": round(keyword, 2),
         "bonus": round(bonus, 2),
-        "matched_skills": matched_skills
+        "role": role,
+        "confidence": round(confidence, 2),
+        "matched_skills": list(resume_skills & jd_skills)
     }
 
-    breakdown["explanation"] = generate_explanation(
+    explanation = generate_explanation(
         resume_skills,
         jd_skills,
-        breakdown
+        breakdown,
+        role,
+        confidence
     )
 
-    return round(final_score, 2), breakdown
+    return round(final_score, 2), breakdown, explanation
+
 
 # =========================
 # STATUS
 # =========================
 
 def get_status(score):
-
     if score >= 80:
         return "Strong Match"
-
     elif score >= 60:
         return "Good Match"
-
     elif score >= 40:
         return "Partial Match"
+    return "Weak Match"
 
-    else:
-        return "Weak Match"
 
 # =========================
-# MAIN PIPELINE
+# PIPELINE
 # =========================
 
 def process_resumes(uploaded_files, jd_text):
 
     results = []
 
-    jd_skills = extract_jd_skills(jd_text)
-
     for file in uploaded_files:
 
         resume_text = extract_text_from_file(file)
 
-        score, breakdown = match_resume(
-            resume_text,
-            jd_text
-        )
-
-        matched = breakdown["matched_skills"]
-
-        resume_skills = extract_skills(resume_text)
-
-        missing_skills = list(
-            jd_skills - resume_skills
-        )
+        score, breakdown, explanation = match_resume(resume_text, jd_text)
 
         results.append({
             "Resume": file.name,
-            "Score": round(score, 2),
+            "Score": score,
             "Status": get_status(score),
 
-            "Matched Skills":
-                ", ".join(sorted(matched))
-                if matched else "None",
+            "Semantic Score": breakdown["semantic"],
+            "Skill Score": breakdown["skill"],
+            "Keyword Score": breakdown["keyword"],
+            "Bonus": breakdown["bonus"],
 
-            "Missing Skills":
-                ", ".join(sorted(missing_skills))
-                if missing_skills else "None",
-
-            "Match Count": len(matched),
-
-            "Missing Count": len(missing_skills),
-
-            "Semantic Score":
-                breakdown["semantic"],
-
-            "Skill Score":
-                breakdown["skill"],
-
-            "Keyword Score":
-                breakdown["keyword"],
-
-            "Bonus":
-                breakdown["bonus"]
+            "Role": breakdown["role"],
+            "Confidence": breakdown["confidence"],
+            "Matched Skills": ", ".join(breakdown["matched_skills"]),
+            "Explanation": "\n".join(explanation)
         })
 
-    results.sort(
-        key=lambda x: x["Score"],
-        reverse=True
-    )
+    results.sort(key=lambda x: x["Score"], reverse=True)
 
-    for i, row in enumerate(results, start=1):
-        row["Rank"] = i
+    for i, r in enumerate(results, start=1):
+        r["Rank"] = i
 
     return results
