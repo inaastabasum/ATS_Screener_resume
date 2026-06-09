@@ -198,11 +198,13 @@ def generate_explanation(resume_skills, jd_skills, breakdown, role, confidence):
 
     explanation = []
 
-    # ROLE INFO
+    # JD ROLE INFO
     if role == "general":
-        explanation.append("Role detected: General (low confidence in specific domain)")
+        explanation.append("Detected JD Role: General")
     else:
-        explanation.append(f"Role detected: {role} (confidence: {confidence:.2f})")
+        explanation.append(
+            f"Detected JD Role: {role.replace('_', ' ').title()}"
+        )
 
     # MATCHED SKILLS
     if matched:
@@ -272,14 +274,13 @@ def match_resume(resume_text, jd_text):
         final_score += 3
 
     breakdown = {
-        "semantic": round(sem, 2),
-        "skill": round(skill, 2),
-        "keyword": round(keyword, 2),
-        "bonus": round(bonus, 2),
-        "role": role,
-        "confidence": round(confidence, 2),
-        "matched_skills": list(resume_skills & jd_skills)
-    }
+    "semantic": round(sem, 2),
+    "skill": round(skill, 2),
+    "keyword": round(keyword, 2),
+    "bonus": round(bonus, 2),
+    "role": role,
+    "matched_skills": list(resume_skills & jd_skills)
+}
 
     explanation = generate_explanation(
         resume_skills,
@@ -321,20 +322,19 @@ def process_resumes(uploaded_files, jd_text):
         score, breakdown, explanation = match_resume(resume_text, jd_text)
 
         results.append({
-            "Resume": file.name,
-            "Score": score,
-            "Status": get_status(score),
+    "Resume": file.name,
+    "Score": score,
+    "Status": get_status(score),
 
-            "Semantic Score": breakdown["semantic"],
-            "Skill Score": breakdown["skill"],
-            "Keyword Score": breakdown["keyword"],
-            "Bonus": breakdown["bonus"],
+    "Semantic Score": breakdown["semantic"],
+    "Skill Score": breakdown["skill"],
+    "Keyword Score": breakdown["keyword"],
+    "Bonus": breakdown["bonus"],
 
-            "Role": breakdown["role"],
-            "Confidence": breakdown["confidence"],
-            "Matched Skills": ", ".join(breakdown["matched_skills"]),
-            "Explanation": "\n".join(explanation)
-        })
+    "Detected JD Role": breakdown["role"].replace("_", " ").title(),
+    "Matched Skills": ", ".join(breakdown["matched_skills"]),
+    "Explanation": "\n".join(explanation)
+})
 
     results.sort(key=lambda x: x["Score"], reverse=True)
 
